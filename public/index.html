@@ -10,7 +10,7 @@
     #app { display: none !important; }
     body.app-ready #app { display: flex !important; }
   </style>
-  <link rel="stylesheet" href="index.css?v=4.6" />
+  <link rel="stylesheet" href="index.css?v=4.7" />
 </head>
 <body>
 
@@ -352,6 +352,13 @@
 
               <!-- Editable Console for IT / Admin -->
               <form class="it-console-form" id="it-console-form" style="display:none;">
+                <div class="it-owner-lock-banner" id="it-owner-lock-banner" style="display:none;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:1px;">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                  <div class="it-owner-lock-text" id="it-owner-lock-text"></div>
+                </div>
+
                 <div class="console-field">
                   <label for="it-field-status">สถานะงาน</label>
                   <select id="it-field-status">
@@ -363,7 +370,7 @@
 
                 <div class="console-field">
                   <label for="it-field-owner">เจ้าหน้าที่ผู้รับผิดชอบ</label>
-                  <input type="text" id="it-field-owner" placeholder="ระบุชื่อเจ้าหน้าที่ศูนย์คอม..." />
+                  <input type="text" id="it-field-owner" placeholder="ระบุชื่อเจ้าหน้าที่ศูนย์คอม..." readonly />
                 </div>
 
                 <div class="console-grid-row two-col">
@@ -392,13 +399,20 @@
                   <textarea id="it-field-notes" rows="4" placeholder="ระบุรายละเอียดการส่งงาน เช่น ส่งไฟล์ Excel ทางเมลแล้ว..."></textarea>
                 </div>
 
-                <div class="console-actions-stack">
+                <div class="console-actions-stack" id="it-console-actions">
                   <button type="submit" class="btn-save-it-log" id="btn-save-it-log">
                     บันทึกการอัปเดตสถานะ
                   </button>
                   <button type="button" class="btn-complete-it-job" id="btn-complete-it-job">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;"><polyline points="20 6 9 17 4 12"/></svg>
                     บันทึกสถานะ เสร็จ 100%
+                  </button>
+                  <button type="button" class="btn-unclaim-it-job" id="btn-unclaim-it-job" style="display:none;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;">
+                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                      <path d="M3 3v5h5"/>
+                    </svg>
+                    ยกเลิกรับงาน (คืนงานเข้าคิว)
                   </button>
                 </div>
               </form>
@@ -959,6 +973,6 @@
 
 <!-- Socket.io Client -->
 <script src="/socket.io/socket.io.js"></script>
-<script src="app.js?v=4.7"></script>
+<script src="app.js?v=4.8"></script>
 </body>
 </html>

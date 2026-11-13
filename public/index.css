@@ -4067,6 +4067,56 @@ button:focus-visible,
   background: var(--emerald-700);
 }
 
+.btn-unclaim-it-job {
+  width: 100%;
+  padding: 10px 16px;
+  background: #fff1f2;
+  color: #be123c;
+  border: 1.5px solid #fecdd3;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--transition);
+}
+
+.btn-unclaim-it-job:hover:not(:disabled) {
+  background: #ffe4e6;
+  border-color: #fda4af;
+  color: #9f1239;
+}
+
+.it-owner-lock-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  color: #92400e;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.it-owner-lock-text strong {
+  color: #78350f;
+}
+
+.console-field input:disabled,
+.console-field input[readonly],
+.console-field select:disabled,
+.console-field textarea:disabled {
+  background: #f1f5f9 !important;
+  color: #64748b !important;
+  border-color: #e2e8f0 !important;
+  cursor: not-allowed;
+}
+
 /* =========================================================
    SHAREPOINT-PARITY REPORT REQUEST FORM MODAL
    ========================================================= */

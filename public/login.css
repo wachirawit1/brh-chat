@@ -159,6 +159,44 @@ html, body {
   color: var(--primary-500);
 }
 
+.input-icon-wrap input#password {
+  padding-right: 44px;
+}
+
+.input-icon-wrap input::-ms-reveal,
+.input-icon-wrap input::-ms-clear {
+  display: none;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gray-400);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color .2s ease, background-color .2s ease;
+}
+
+.password-toggle-btn:hover {
+  color: var(--gray-700);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.password-toggle-btn:focus-visible {
+  outline: 2px solid var(--primary-500);
+  outline-offset: 1px;
+  color: var(--primary-500);
+}
+
 /* ----- Error Message ----- */
 .error-message {
   display: flex;

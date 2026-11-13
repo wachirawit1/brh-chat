@@ -884,6 +884,69 @@ app.post('/api/report-requests/:id/claim', requireAuth, async (req, res) => {
   }
 });
 
+// ----- Unclaim / Cancel Acceptance of Report Request (Owner or Admin releases job back to pending queue) -----
+app.post('/api/report-requests/:id/unclaim', requireAuth, async (req, res) => {
+  try {
+    const reqId = parseInt(req.params.id, 10);
+    if (!Number.isFinite(reqId) || reqId <= 0) {
+      return res.status(400).json({ error: 'รหัสคำขอไม่ถูกต้อง' });
+    }
+    const itUser = req.session.user;
+    const userRole = itUser.role || 'staff';
+
+    if (userRole !== 'it' && userRole !== 'admin') {
+      return res.status(403).json({ error: 'เฉพาะเจ้าหน้าที่ศูนย์คอมพิวเตอร์เท่านั้น' });
+    }
+
+    const [rows] = await db.execute('SELECT * FROM report_requests WHERE id = ?', [reqId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'ไม่พบรายการคำขอนี้' });
+    }
+
+    const reportReq = rows[0];
+    if (reportReq.owner_id && reportReq.owner_id !== itUser.id && userRole !== 'admin') {
+      return res.status(403).json({
+        error: `เฉพาะผู้รับผิดชอบงานนี้ (${reportReq.owner_name || 'เจ้าหน้าที่ศูนย์คอมฯ'}) เท่านั้นที่สามารถยกเลิกการรับงานได้`
+      });
+    }
+
+    await db.execute(
+      `UPDATE report_requests
+       SET owner_id = NULL, owner_name = NULL, status = 'ยังไม่ดำเนินการ', start_date = NULL, accepted_at = NULL, completed_date = NULL, percent_complete = 0
+       WHERE id = ?`,
+      [reqId]
+    );
+
+    if (reportReq.conversation_id && reportReq.user_id && reportReq.user_id !== itUser.id) {
+      const releaseMsg = `[แจ้งเตือนระบบ #REP-${String(reqId).padStart(4, '0')}] เจ้าหน้าที่ ${itUser.full_name} ได้ยกเลิกการรับงานเรื่อง "${reportReq.report_title}" และส่งรายการคืนเข้าคิวกลาง เพื่อให้เจ้าหน้าที่ผู้รับผิดชอบท่านอื่นรับดำเนินการต่อครับ/ค่ะ`;
+      await db.execute(
+        'INSERT INTO messages (conversation_id, sender_id, message_text, created_at) VALUES (?, ?, ?, NOW())',
+        [reportReq.conversation_id, itUser.id, releaseMsg]
+      );
+      await db.execute('UPDATE conversations SET last_message_at = NOW() WHERE id = ?', [reportReq.conversation_id]);
+    }
+
+    const [updatedRows] = await db.execute(`
+      SELECT r.*,
+             u.full_name AS submitter_name,
+             u.username AS requester_username, u.initials AS requester_initials, u.avatar_color AS requester_avatar_color,
+             o.full_name AS owner_full_name, o.initials AS owner_initials, o.avatar_color AS owner_avatar_color
+      FROM report_requests r
+      LEFT JOIN users u ON u.id = r.user_id
+      LEFT JOIN users o ON o.id = r.owner_id
+      WHERE r.id = ?
+    `, [reqId]);
+
+    const updated = updatedRows[0];
+    io.emit('report_request_updated', updated);
+
+    res.json({ success: true, request: updated });
+  } catch (err) {
+    console.error('Unclaim report request error:', err);
+    res.status(500).json({ error: 'ไม่สามารถยกเลิกการรับงานได้' });
+  }
+});
+
 // ----- Update Report Request IT Fields / Close Job Log (IT/Admin) (Supports PUT & POST for IIS) -----
 const updateReportRequestHandler = async (req, res) => {
   try {
@@ -911,6 +974,14 @@ const updateReportRequestHandler = async (req, res) => {
     }
 
     const current = rows[0];
+
+    // Prevent another IT user from modifying or closing a job already claimed by someone else
+    if (current.owner_id && current.owner_id !== itUser.id && userRole !== 'admin' && current.status !== 'ยังไม่ดำเนินการ') {
+      return res.status(403).json({
+        error: `รายการนี้รับผิดชอบโดย ${current.owner_name || 'เจ้าหน้าที่ท่านอื่น'} อยู่แล้ว ไม่สามารถแก้ไขหรือปิดงานแทนได้ (ผู้รับงานเดิมต้องกดยกเลิกรับงานก่อน)`
+      });
+    }
+
     let finalPct = percent_complete !== undefined ? parseInt(percent_complete) : current.percent_complete;
     if (isNaN(finalPct)) finalPct = 0;
     finalPct = Math.max(0, Math.min(100, finalPct));
@@ -925,37 +996,58 @@ const updateReportRequestHandler = async (req, res) => {
     const nowTimeStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
     const nowDateTimeStr = `${todayStr} ${nowTimeStr}`;
 
-    if (finalStatus === 'เสร็จ' || finalStatus === 'เสร็จสิ้น' || finalPct === 100) {
-      finalStatus = 'เสร็จ';
-      finalPct = 100;
-      if (!finalStartDate) finalStartDate = todayStr;
+    let finalOwnerId;
+    let finalOwnerName;
+    let finalAcceptedAt = current.accepted_at;
 
-      if (!finalCompletedDate) {
-        finalCompletedDate = nowDateTimeStr;
-      } else if (typeof finalCompletedDate === 'string' && finalCompletedDate.trim().length === 10) {
-        const pickedDate = finalCompletedDate.trim();
-        // If already completed on the same date with a recorded time, preserve that time; otherwise attach current time
-        const prevComp = current.completed_date ? new Date(current.completed_date) : null;
-        if (prevComp && !isNaN(prevComp.getTime())) {
-          const prevDateStr = `${prevComp.getFullYear()}-${pad2(prevComp.getMonth() + 1)}-${pad2(prevComp.getDate())}`;
-          const prevTimeStr = `${pad2(prevComp.getHours())}:${pad2(prevComp.getMinutes())}:${pad2(prevComp.getSeconds())}`;
-          if (prevDateStr === pickedDate && prevTimeStr !== '00:00:00') {
-            finalCompletedDate = `${pickedDate} ${prevTimeStr}`;
+    if (finalStatus === 'ยังไม่ดำเนินการ') {
+      // Releasing job back to pending queue
+      finalOwnerId = null;
+      finalOwnerName = null;
+      finalStartDate = null;
+      finalAcceptedAt = null;
+      finalCompletedDate = null;
+      finalPct = 0;
+    } else {
+      if (finalStatus === 'เสร็จ' || finalStatus === 'เสร็จสิ้น' || finalPct === 100) {
+        finalStatus = 'เสร็จ';
+        finalPct = 100;
+        if (!finalStartDate) finalStartDate = todayStr;
+
+        if (!finalCompletedDate) {
+          finalCompletedDate = nowDateTimeStr;
+        } else if (typeof finalCompletedDate === 'string' && finalCompletedDate.trim().length === 10) {
+          const pickedDate = finalCompletedDate.trim();
+          // If already completed on the same date with a recorded time, preserve that time; otherwise attach current time
+          const prevComp = current.completed_date ? new Date(current.completed_date) : null;
+          if (prevComp && !isNaN(prevComp.getTime())) {
+            const prevDateStr = `${prevComp.getFullYear()}-${pad2(prevComp.getMonth() + 1)}-${pad2(prevComp.getDate())}`;
+            const prevTimeStr = `${pad2(prevComp.getHours())}:${pad2(prevComp.getMinutes())}:${pad2(prevComp.getSeconds())}`;
+            if (prevDateStr === pickedDate && prevTimeStr !== '00:00:00') {
+              finalCompletedDate = `${pickedDate} ${prevTimeStr}`;
+            } else {
+              finalCompletedDate = `${pickedDate} ${nowTimeStr}`;
+            }
           } else {
             finalCompletedDate = `${pickedDate} ${nowTimeStr}`;
           }
-        } else {
-          finalCompletedDate = `${pickedDate} ${nowTimeStr}`;
         }
       }
-    }
 
-    const finalOwnerId = owner_id !== undefined ? (owner_id || null) : (current.owner_id || itUser.id);
-    const finalOwnerName = owner_name !== undefined ? owner_name : (current.owner_name || itUser.full_name);
+      if (userRole === 'admin' && owner_id !== undefined) {
+        finalOwnerId = owner_id || null;
+        finalOwnerName = owner_name !== undefined ? owner_name : (current.owner_name || itUser.full_name);
+      } else if (current.owner_id) {
+        finalOwnerId = current.owner_id;
+        finalOwnerName = current.owner_name || itUser.full_name;
+      } else {
+        finalOwnerId = itUser.id;
+        finalOwnerName = itUser.full_name;
+      }
 
-    let finalAcceptedAt = current.accepted_at;
-    if (!finalAcceptedAt && (finalOwnerId || (finalStatus && finalStatus !== 'ยังไม่ดำเนินการ'))) {
-      finalAcceptedAt = `${todayStr} ${nowTimeStr}`;
+      if (!finalAcceptedAt && (finalOwnerId || (finalStatus && finalStatus !== 'ยังไม่ดำเนินการ'))) {
+        finalAcceptedAt = `${todayStr} ${nowTimeStr}`;
+      }
     }
 
     await db.execute(

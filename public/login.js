@@ -11,6 +11,25 @@
   const loginBtn = document.getElementById('login-btn');
   const btnText = loginBtn.querySelector('.btn-text');
   const btnSpinner = loginBtn.querySelector('.btn-spinner');
+  const passwordInput = document.getElementById('password');
+  const togglePasswordBtn = document.getElementById('toggle-password');
+
+  if (togglePasswordBtn && passwordInput) {
+    const iconEye = togglePasswordBtn.querySelector('.icon-eye');
+    const iconEyeOff = togglePasswordBtn.querySelector('.icon-eye-off');
+
+    togglePasswordBtn.addEventListener('click', () => {
+      const isPassword = passwordInput.type === 'password';
+      passwordInput.type = isPassword ? 'text' : 'password';
+      if (iconEye && iconEyeOff) {
+        iconEye.style.display = isPassword ? 'none' : 'block';
+        iconEyeOff.style.display = isPassword ? 'block' : 'none';
+      }
+      togglePasswordBtn.setAttribute('aria-label', isPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
+      togglePasswordBtn.setAttribute('title', isPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
+      passwordInput.focus();
+    });
+  }
 
   // Check if already logged in
   fetch('/api/auth/me')

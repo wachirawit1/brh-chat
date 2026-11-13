@@ -2509,7 +2509,12 @@
   var itFieldPct          = document.getElementById('it-field-pct');
   var itPctDisplay        = document.getElementById('it-pct-display');
   var itFieldNotes        = document.getElementById('it-field-notes');
+  var btnSaveItLog        = document.getElementById('btn-save-it-log');
   var btnCompleteItJob    = document.getElementById('btn-complete-it-job');
+  var btnUnclaimItJob     = document.getElementById('btn-unclaim-it-job');
+  var itConsoleActions    = document.getElementById('it-console-actions');
+  var itOwnerLockBanner   = document.getElementById('it-owner-lock-banner');
+  var itOwnerLockText     = document.getElementById('it-owner-lock-text');
 
   // Report Request Modal DOM
   var modalReportRequest  = document.getElementById('modal-report-request');
@@ -3375,8 +3380,24 @@
       itConsoleReadonly.style.display = 'none';
       itConsoleForm.style.display = 'flex';
 
+      const isAdmin = Boolean(currentUser && currentUser.role === 'admin');
+      const isClaimedByOther = Boolean(req.owner_id && req.owner_id !== currentUser.id && normStatus !== 'ยังไม่ดำเนินการ');
+      const isLockedForCurrentIT = isClaimedByOther && !isAdmin;
+      const canUnclaimJob = Boolean(req.owner_id && normStatus !== 'ยังไม่ดำเนินการ' && (req.owner_id === currentUser.id || isAdmin));
+
+      if (itOwnerLockBanner && itOwnerLockText) {
+        if (isLockedForCurrentIT) {
+          itOwnerLockText.innerHTML = `งานนี้รับผิดชอบโดย <strong>${escapeHtml(cleanOwnerName || 'เจ้าหน้าที่ท่านอื่น')}</strong> ระบบล็อกการแก้ไขเพื่อป้องกันการบันทึกทับซ้อน (ผู้รับงานเดิมสามารถกดปุ่มยกเลิกรับงานเพื่อคืนเข้าคิวได้)`;
+          itOwnerLockBanner.style.display = 'flex';
+        } else {
+          itOwnerLockBanner.style.display = 'none';
+          itOwnerLockText.innerHTML = '';
+        }
+      }
+
       itFieldStatus.value = normStatus;
       itFieldOwner.value = cleanOwnerName || currentUser.full_name;
+      itFieldOwner.readOnly = !isAdmin;
       itFieldStart.value = req.start_date ? toLocalDateVal(req.start_date) : (req.accepted_at ? toLocalDateVal(req.accepted_at) : toLocalDateVal(new Date()));
       itFieldCompleted.value = req.completed_date ? toLocalDateVal(req.completed_date) : '';
       const startTimeHint = document.getElementById('it-start-time-hint');
@@ -3401,6 +3422,21 @@
       itFieldPct.value = pctVal;
       itPctDisplay.textContent = pctVal;
       itFieldNotes.value = req.it_notes || '';
+
+      // Lock or unlock fields inside IT Console Form
+      [itFieldStatus, itFieldStart, itFieldCompleted, itFieldPctRange, itFieldPct, itFieldNotes].forEach(el => {
+        if (el) el.disabled = isLockedForCurrentIT;
+      });
+      itConsoleForm.querySelectorAll('.thai-datepicker-display, .thai-datepicker-btn').forEach(el => {
+        el.disabled = isLockedForCurrentIT;
+      });
+
+      if (itConsoleActions) {
+        itConsoleActions.style.display = isLockedForCurrentIT ? 'none' : 'flex';
+      }
+      if (btnUnclaimItJob) {
+        btnUnclaimItJob.style.display = canUnclaimJob ? 'inline-flex' : 'none';
+      }
     } else {
       itConsoleForm.style.display = 'none';
       itConsoleReadonly.style.display = 'block';
@@ -3883,11 +3919,13 @@
       triggerBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (triggerBtn.disabled || displayInput.disabled || inputEl.disabled) return;
         openCalendarPopover(pickerConfig);
       });
 
       displayInput.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (displayInput.disabled || inputEl.disabled) return;
         if (!activePopover) {
           openCalendarPopover(pickerConfig);
         }
@@ -4412,6 +4450,44 @@
     }
   }
 
+  async function handleUnclaimReportRequest() {
+    if (!selectedReportId) return;
+    const req = reportRequests.find(r => r.id === selectedReportId);
+    const codeStr = req ? `#REP-${String(req.id).padStart(4, '0')}` : '';
+    if (!window.confirm(`ต้องการยกเลิกการรับงาน ${codeStr} และส่งรายการคืนเข้าคิวกลางใช่หรือไม่?`)) {
+      return;
+    }
+
+    const origHtml = btnUnclaimItJob ? btnUnclaimItJob.innerHTML : '';
+    if (btnUnclaimItJob) {
+      if (btnUnclaimItJob.disabled) return;
+      btnUnclaimItJob.disabled = true;
+      btnUnclaimItJob.textContent = 'กำลังคืนงานเข้าคิว...';
+    }
+
+    try {
+      const res = await fetch(`/api/report-requests/${selectedReportId}/unclaim`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success && data.request) {
+        showToast('ยกเลิกการรับงานและคืนรายการเข้าคิวกลางเรียบร้อยแล้ว', 'success');
+        const idx = reportRequests.findIndex(r => r.id === data.request.id);
+        if (idx !== -1) reportRequests[idx] = data.request;
+        renderReportLedger();
+        selectReportRequest(data.request.id);
+        await loadConversations();
+      } else {
+        showToast(data.error || 'ไม่สามารถยกเลิกการรับงานได้');
+      }
+    } catch (err) {
+      showToast('เกิดข้อผิดพลาดในการยกเลิกการรับงาน');
+    } finally {
+      if (btnUnclaimItJob) {
+        btnUnclaimItJob.disabled = false;
+        btnUnclaimItJob.innerHTML = origHtml;
+      }
+    }
+  }
+
   async function saveITConsoleUpdate(forceComplete = false) {
     if (!selectedReportId) return;
 
@@ -4730,6 +4806,10 @@
       btnCompleteItJob.addEventListener('click', () => {
         saveITConsoleUpdate(true);
       });
+    }
+
+    if (btnUnclaimItJob) {
+      btnUnclaimItJob.addEventListener('click', handleUnclaimReportRequest);
     }
   }
 
