@@ -2853,7 +2853,7 @@
         <div class="group-status-icon">${groupConfig.icon}</div>
         <div class="group-title-wrap">
           <div class="group-title">${groupConfig.title}</div>
-          <div class="group-subtitle">${groupConfig.subtitle}</div>
+          ${groupConfig.subtitle ? `<div class="group-subtitle">${groupConfig.subtitle}</div>` : ''}
         </div>
       </div>
       <div class="group-header-right">
@@ -2959,10 +2959,34 @@
 
       const isProxy = Boolean(req.submitter_name && req.submitter_name.trim() !== (req.requester_name || '').trim());
 
+      const NEW_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+      const createdTimeMs = req.created_at ? new Date(req.created_at).getTime() : NaN;
+      const isRecentNew = Number.isFinite(createdTimeMs) && (Date.now() - createdTimeMs) <= NEW_WINDOW_MS;
+
+      let isOverdue = false;
+      if (normStatus !== 'เสร็จ' && req.due_date) {
+        const dueDateObj = new Date(req.due_date);
+        if (!isNaN(dueDateObj.getTime())) {
+          const dueDay = new Date(normalizeAdYear(dueDateObj.getFullYear()), dueDateObj.getMonth(), dueDateObj.getDate());
+          const nowDate = new Date();
+          const todayDay = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+          isOverdue = todayDay.getTime() > dueDay.getTime();
+        }
+      }
+
+      let idStatusTagHtml = '';
+      if (isOverdue) {
+        idStatusTagHtml = '<span class="rep-overdue-tag">เลยกำหนด</span>';
+      } else if (normStatus === 'ยังไม่ดำเนินการ' && isRecentNew) {
+        idStatusTagHtml = '<span class="rep-new-tag">ใหม่</span>';
+      }
+
       tr.innerHTML = `
         <td>
-          <span class="rep-id-badge">${codeStr}</span>
-          ${normStatus === 'ยังไม่ดำเนินการ' ? '<span class="rep-new-tag">ใหม่</span>' : ''}
+          <div class="rep-id-cell-wrap">
+            <span class="rep-id-badge">${codeStr}</span>
+            ${idStatusTagHtml}
+          </div>
         </td>
         <td>
           <div class="rep-title-link">${escapeHtml(req.report_title)}</div>
@@ -3194,8 +3218,8 @@
         items: pendingItems,
         cardClass: 'group-pending',
         icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
-        title: 'คำขอใหม่ — ยังไม่ดำเนินการ',
-        subtitle: 'รายการคำขอข้อมูลใหม่ที่รอเจ้าหน้าที่ตรวจสอบและรับงาน (เรียงงานด่วนและกำหนดส่งใกล้สุดขึ้นก่อน)',
+        title: 'รอรับงาน — ยังไม่ดำเนินการ',
+        subtitle: '',
         collapsible: false,
         expanded: true
       },
@@ -3205,7 +3229,7 @@
         cardClass: 'group-inprogress',
         icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
         title: 'กำลังดำเนินการ',
-        subtitle: 'รายการที่เจ้าหน้าที่รับงานแล้วและอยู่ระหว่างจัดทำข้อมูลรายงาน',
+        subtitle: '',
         collapsible: false,
         expanded: true
       },
@@ -3215,7 +3239,7 @@
         cardClass: 'group-completed',
         icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
         title: 'เสร็จ',
-        subtitle: 'รายการที่จัดทำข้อมูลเสร็จเรียบร้อยแล้ว (พับเก็บไว้ด้านล่างเพื่อไม่ให้ปะปนกับงานค้าง)',
+        subtitle: '',
         collapsible: activeReportFilter === 'all' && !hasSearchQuery,
         expanded: activeReportFilter === 'completed' || hasSearchQuery || isCompletedSectionExpanded
       }
